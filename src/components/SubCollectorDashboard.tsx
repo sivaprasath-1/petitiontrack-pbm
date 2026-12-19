@@ -5,7 +5,7 @@ import {
   Clock,
   Download,
   FileText,
-  RotateCcw,
+  Printer,
   Search,
   Users,
 } from 'lucide-react';
@@ -24,30 +24,35 @@ import {
 } from 'recharts';
 import {
   CATEGORIES,
-  OFFICIALS,
   STATUS_BADGE_STYLES,
   STATUS_ORDER,
-  getOfficialById,
 } from '../data/constants';
+import { statusLabel } from '../data/i18n';
 import {
   computeDaysPending,
   exportPetitionsCsv,
   isOverdue,
 } from '../services/petitionService';
-import type { Petition, PetitionCategory, PetitionStatus } from '../types/petition';
+import type { Official, Petition, PetitionCategory, PetitionStatus } from '../types/petition';
 
 interface SubCollectorDashboardProps {
   petitions: Petition[];
   onOpenPetition: (petitionId: string) => void;
-  onResetDemo: () => void;
+  onSeedData: () => void;
+  canSeed: boolean;
   overdueFilterSignal: number;
+  language: 'en' | 'ta';
+  officials: Official[];
 }
 
 export function SubCollectorDashboard({
   petitions,
   onOpenPetition,
-  onResetDemo,
+  onSeedData,
+  canSeed,
   overdueFilterSignal,
+  language,
+  officials,
 }: SubCollectorDashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | PetitionStatus>('ALL');
@@ -83,23 +88,23 @@ export function SubCollectorDashboard({
     return STATUS_ORDER.map((status) => {
       const count = petitions.filter((p) => p.status === status).length;
       return {
-        name: status,
+        name: statusLabel(status, language),
         value: count,
         pct: Math.round((count / total) * 100),
         color: STATUS_BADGE_STYLES[status].chartColor,
       };
     }).filter((item) => item.value > 0);
-  }, [petitions]);
+  }, [petitions, language]);
 
   const officialChartData = useMemo(() => {
-    return OFFICIALS.map((off) => ({
+    return officials.map((off) => ({
       name: off.shortLabel,
       fullName: `${off.name} (${off.designation})`,
       pending: petitions.filter(
         (p) => p.assignedOfficialId === off.id && p.status !== 'Disposed'
       ).length,
     })).sort((a, b) => b.pending - a.pending);
-  }, [petitions]);
+  }, [petitions, officials]);
 
   const categoryChartData = useMemo(() => {
     return CATEGORIES.map((cat) => ({
@@ -117,7 +122,7 @@ export function SubCollectorDashboard({
         if (officialFilter !== 'ALL' && p.assignedOfficialId !== officialFilter) return false;
         if (categoryFilter !== 'ALL' && p.category !== categoryFilter) return false;
         if (q) {
-          const official = getOfficialById(p.assignedOfficialId);
+          const official = officials.find((candidate) => candidate.id === p.assignedOfficialId);
           const haystack = [
             p.id,
             p.petitionerName,
@@ -135,7 +140,7 @@ export function SubCollectorDashboard({
         return true;
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [petitions, searchQuery, statusFilter, officialFilter, categoryFilter, overdueOnly]);
+  }, [petitions, searchQuery, statusFilter, officialFilter, categoryFilter, overdueOnly, officials]);
 
   const handleJumpOverdue = () => {
     setOverdueOnly(true);
@@ -161,25 +166,32 @@ export function SubCollectorDashboard({
     overdueOnly;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print-dashboard">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Division Oversight &amp; Analytics
+            {language === 'ta' ? 'பிரிவு கண்காணிப்பு மற்றும் பகுப்பாய்வு' : 'Division Oversight & Analytics'}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Monitoring {stats.total} petitions across 12 Padmanabhapuram division villages. Demonstration dataset stored locally.
+            {language === 'ta' ? `பத்மநாபபுரம் பிரிவின் 12 கிராமங்களில் ${stats.total} மனுக்கள் கண்காணிக்கப்படுகின்றன.` : `Monitoring ${stats.total} petitions across 12 Padmanabhapuram division villages.`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onResetDemo}
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer whitespace-nowrap"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reset Sample Data
-        </button>
+        <div className="no-print flex flex-wrap gap-2">
+          {canSeed && (
+            <button type="button" onClick={onSeedData} className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800">
+              {language === 'ta' ? 'மாதிரி தரவைச் சேர்க்க' : 'Seed Sample Data'}
+            </button>
+          )}
+          <button type="button" onClick={() => exportPetitionsCsv(filteredPetitions)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            <Download className="h-3.5 w-3.5" />
+            {language === 'ta' ? 'CSV ஏற்றுமதி' : 'Export CSV'}
+          </button>
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            <Printer className="h-3.5 w-3.5" />
+            {language === 'ta' ? 'அச்சிடு' : 'Print'}
+          </button>
+        </div>
       </div>
 
       {/* 4 KPI Cards */}
@@ -467,7 +479,7 @@ export function SubCollectorDashboard({
                 <option value="ALL">All Statuses</option>
                 {STATUS_ORDER.map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {statusLabel(st, language)}
                   </option>
                 ))}
               </select>
@@ -479,7 +491,7 @@ export function SubCollectorDashboard({
                 className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               >
                 <option value="ALL">All Officials</option>
-                {OFFICIALS.map((off) => (
+                {officials.map((off) => (
                   <option key={off.id} value={off.id}>
                     {off.shortLabel}
                   </option>
@@ -525,14 +537,6 @@ export function SubCollectorDashboard({
                 Overdue Only
               </button>
 
-              <button
-                type="button"
-                onClick={() => exportPetitionsCsv(filteredPetitions)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export CSV
-              </button>
             </div>
           </div>
 
@@ -582,7 +586,7 @@ export function SubCollectorDashboard({
                 </tr>
               ) : (
                 filteredPetitions.map((petition) => {
-                  const official = getOfficialById(petition.assignedOfficialId);
+                  const official = officials.find((candidate) => candidate.id === petition.assignedOfficialId);
                   const days = computeDaysPending(petition);
                   const overdue = isOverdue(petition);
                   const badge = STATUS_BADGE_STYLES[petition.status];
@@ -628,7 +632,7 @@ export function SubCollectorDashboard({
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${badge.bg} ${badge.text} ${badge.border}`}
                         >
-                          {petition.status}
+                          {statusLabel(petition.status, language)}
                         </span>
                       </td>
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">

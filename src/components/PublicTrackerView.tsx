@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -11,62 +11,46 @@ import {
   PUBLIC_STAGE_DESCRIPTIONS,
   STATUS_BADGE_STYLES,
 } from '../data/constants';
-import { formatShortDate } from '../services/petitionService';
+import { formatShortDate, subscribePublicPetition } from '../services/petitionService';
+import { statusLabel } from '../data/i18n';
 import { DivisionEmblem } from './Emblem';
 import { StatusStepper } from './StatusStepper';
-import type { Petition, PetitionStatus } from '../types/petition';
+import type { PublicPetition } from '../types/petition';
 
 interface PublicTrackerViewProps {
-  petitions: Petition[];
   initialSearchId?: string;
+  language: 'en' | 'ta';
 }
 
 export function PublicTrackerView({
-  petitions,
   initialSearchId = '',
+  language,
 }: PublicTrackerViewProps) {
   const [queryId, setQueryId] = useState(initialSearchId);
   const [activeId, setActiveId] = useState(initialSearchId);
+  const [foundPetition, setFoundPetition] = useState<PublicPetition | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const samplePetitions = ['PBM-2026-0401', 'PBM-2026-0402', 'PBM-2026-0403', 'PBM-2026-0404', 'PBM-2026-0405'];
 
-  // Pick diverse clickable sample IDs dynamically from live state
-  const samplePetitions = useMemo(() => {
-    const picked: Petition[] = [];
-    const wantedStatuses: PetitionStatus[] = [
-      'Allocated',
-      'Under Enquiry',
-      'Action Taken',
-      'Disposed',
-    ];
-    wantedStatuses.forEach((st) => {
-      const match = petitions.find(
-        (p) => p.status === st && !picked.some((x) => x.id === p.id)
-      );
-      if (match) picked.push(match);
-    });
-    // Include latest created petition if not already listed
-    if (petitions[0] && !picked.some((x) => x.id === petitions[0].id)) {
-      picked.unshift(petitions[0]);
+  useEffect(() => {
+    if (!activeId) {
+      setFoundPetition(null);
+      setLoading(false);
+      setLookupError(null);
+      return;
     }
-    return picked.slice(0, 5);
-  }, [petitions]);
-
-  const foundPetition = useMemo(() => {
-    const normalized = activeId.trim().toUpperCase();
-    if (!normalized) return null;
-    return petitions.find((p) => p.id.toUpperCase() === normalized) || null;
-  }, [petitions, activeId]);
-
-  const stageDates = useMemo(() => {
-    if (!foundPetition) return {};
-    const map: Partial<Record<PetitionStatus, string>> = {};
-    foundPetition.auditTrail.forEach((entry) => {
-      if (!map[entry.status]) {
-        map[entry.status] = formatShortDate(entry.timestamp);
-      }
+    setLoading(true);
+    setLookupError(null);
+    return subscribePublicPetition(activeId, (petition) => {
+      setFoundPetition(petition);
+      setLoading(false);
+    }, (error) => {
+      setLookupError(error.message);
+      setLoading(false);
     });
-    return map;
-  }, [foundPetition]);
+  }, [activeId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +66,7 @@ export function PublicTrackerView({
     if (!foundPetition) return;
     try {
       await navigator.clipboard.writeText(
-        `${foundPetition.id} — Status: ${foundPetition.status} (Last Updated: ${formatShortDate(
+        `${foundPetition.petitionNumber} — Status: ${foundPetition.status} (Last Updated: ${formatShortDate(
           foundPetition.updatedAt
         )})`
       );
@@ -101,11 +85,11 @@ export function PublicTrackerView({
           <DivisionEmblem size={48} />
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-          Public Petition Status Tracker
+          {language === 'ta' ? 'பொது மனு நிலை கண்காணிப்பு' : 'Public Petition Status Tracker'}
         </h1>
         <p className="text-sm text-slate-500 mt-2 max-w-xl mx-auto">
-          Office of the Sub-Collector, Padmanabhapuram · Enter your petition tracking number
-          to view live progress across revenue and field stages.
+          {language === 'ta' ? 'பத்மநாபபுரம் சார் ஆட்சியர் அலுவலகம் · உங்கள் மனு கண்காணிப்பு எண்ணை உள்ளிடவும்' : 'Office of the Sub-Collector, Padmanabhapuram · Enter your petition tracking number'}
+          {language === 'ta' ? '' : ' to view live progress across revenue and field stages.'}
         </p>
 
         <form
@@ -126,37 +110,47 @@ export function PublicTrackerView({
             type="submit"
             className="px-6 py-3 rounded-xl text-sm font-semibold bg-[#0b1e36] text-white hover:bg-[#132c4c] transition-colors cursor-pointer whitespace-nowrap"
           >
-            Track Status
+            {language === 'ta' ? 'நிலையைப் பார்க்க' : 'Track Status'}
           </button>
         </form>
 
         {/* Sample Clickable IDs */}
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
-          <span className="text-slate-500 mr-1">Try sample ID:</span>
-          {samplePetitions.map((sample) => (
+          <span className="text-slate-500 mr-1">{language === 'ta' ? 'மாதிரி எண்:' : 'Try sample ID:'}</span>
+          {samplePetitions.map((sampleId) => (
             <button
-              key={sample.id}
+              key={sampleId}
               type="button"
-              onClick={() => handlePickSample(sample.id)}
+              onClick={() => handlePickSample(sampleId)}
               className={`px-2.5 py-1 rounded-md font-mono font-semibold border transition-colors cursor-pointer ${
-                activeId.toUpperCase() === sample.id.toUpperCase()
+                activeId.toUpperCase() === sampleId.toUpperCase()
                   ? 'bg-blue-50 text-blue-700 border-blue-300'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {sample.id}
+              {sampleId}
             </button>
           ))}
         </div>
       </div>
 
       {/* Not Found State */}
-      {activeId && !foundPetition && (
+      {lookupError && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {lookupError}
+        </div>
+      )}
+      {loading && (
+        <div role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-center text-sm text-slate-600">
+          {language === 'ta' ? 'மனு விவரங்கள் ஏற்றப்படுகின்றன…' : 'Loading petition status…'}
+        </div>
+      )}
+      {activeId && !loading && !foundPetition && !lookupError && (
         <div className="bg-red-50 border border-red-200 rounded-2xl p-6 flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
           <div>
             <p className="text-sm font-semibold text-red-900">
-              No petition found for &ldquo;{activeId}&rdquo;
+              {language === 'ta' ? 'மனு கிடைக்கவில்லை: ' : 'No petition found for '}&ldquo;{activeId}&rdquo;
             </p>
             <p className="text-xs text-red-700 mt-1">
               Please verify the ID printed on your inward acknowledgement slip (format: PBM-2026-XXXX), or choose one of the sample IDs above.
@@ -174,7 +168,7 @@ export function PublicTrackerView({
               <p className="text-xs text-slate-500 font-medium">Petition Tracking Number</p>
               <div className="flex flex-wrap items-center gap-3 mt-1">
                 <h2 className="text-2xl font-bold font-mono text-slate-900">
-                  {foundPetition.id}
+                  {foundPetition.petitionNumber}
                 </h2>
                 <span
                   className={`inline-flex items-center px-3 py-1 rounded-md border text-xs font-semibold ${
@@ -183,7 +177,7 @@ export function PublicTrackerView({
                     STATUS_BADGE_STYLES[foundPetition.status].border
                   }`}
                 >
-                  {foundPetition.status}
+                  {statusLabel(foundPetition.status, language)}
                 </span>
               </div>
             </div>
@@ -216,43 +210,36 @@ export function PublicTrackerView({
               </p>
               <StatusStepper
                 currentStatus={foundPetition.status}
-                stageDates={stageDates}
+                language={language}
               />
             </div>
 
             {/* Public Status Message */}
             <div className="rounded-xl bg-blue-50/70 border border-blue-200 px-4 py-3.5 text-sm text-blue-950">
               <p className="font-semibold text-blue-900">
-                Current Stage: {foundPetition.status}
+                {language === 'ta' ? 'தற்போதைய நிலை: ' : 'Current Stage: '}{statusLabel(foundPetition.status, language)}
               </p>
               <p className="text-xs sm:text-sm text-blue-900/85 mt-1 leading-relaxed">
-                {PUBLIC_STAGE_DESCRIPTIONS[foundPetition.status]}
+                {language === 'ta' ? 'உங்கள் மனு தற்போதைய நிலையில் செயலாக்கப்படுகிறது. மேலும் தகவலுக்கு அலுவலகத்தைத் தொடர்பு கொள்ளவும்.' : PUBLIC_STAGE_DESCRIPTIONS[foundPetition.status]}
               </p>
             </div>
 
             {/* Privacy-safe Metadata Grid (no internal official remarks or phone numbers) */}
-            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-2 border-t border-slate-100 text-xs sm:text-sm">
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-5 pt-2 border-t border-slate-100 text-xs sm:text-sm">
               <div>
-                <dt className="text-xs text-slate-500">Village / Taluk</dt>
+                <dt className="text-xs text-slate-500">{language === 'ta' ? 'கிராமம்' : 'Village'}</dt>
                 <dd className="font-semibold text-slate-900 mt-1">
                   {foundPetition.village}
                 </dd>
-                <dd className="text-xs text-slate-500">{foundPetition.taluk}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Category</dt>
+                <dt className="text-xs text-slate-500">{language === 'ta' ? 'வகை' : 'Category'}</dt>
                 <dd className="font-semibold text-slate-900 mt-1">
                   {foundPetition.category}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Date Received</dt>
-                <dd className="font-semibold text-slate-900 mt-1 tabular-nums">
-                  {formatShortDate(foundPetition.createdAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-500">Last Updated</dt>
+                <dt className="text-xs text-slate-500">{language === 'ta' ? 'கடைசியாக புதுப்பிக்கப்பட்டது' : 'Last Updated'}</dt>
                 <dd className="font-semibold text-slate-900 mt-1 tabular-nums">
                   {formatShortDate(foundPetition.updatedAt)}
                 </dd>
@@ -263,7 +250,7 @@ export function PublicTrackerView({
             <div className="pt-4 border-t border-slate-100 flex items-center gap-2 text-xs text-slate-500">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                For citizen privacy and administrative integrity, internal officer notes, phone numbers, and field enquiries are withheld from public lookup.
+                {language === 'ta' ? 'பொதுப் பார்வையில் அலுவலக குறிப்புகள், தொலைபேசி எண்கள் மற்றும் ஆவணங்கள் காட்டப்படாது.' : 'For citizen privacy and administrative integrity, internal officer notes, phone numbers, and field enquiries are withheld from public lookup.'}
               </span>
             </div>
           </div>

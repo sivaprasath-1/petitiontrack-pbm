@@ -68,4 +68,17 @@
   body {
     background: #ffffff !important;
   }
+  .print-dashboard {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .print-dashboard table {
+    width: 100% !important;
+    font-size: 9pt !important;
+  }
+  .print-dashboard tr,
+  .print-dashboard td,
+  .print-dashboard th {
+    break-inside: avoid;
+  }
 }

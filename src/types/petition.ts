@@ -23,6 +23,25 @@ export type RoleView =
   | 'official'
   | 'public';
 
+export type StaffRole = 'sub_collector' | 'clerk' | 'official';
+
+export interface StaffUser {
+  uid: string;
+  name: string;
+  email: string;
+  role: StaffRole;
+  designation: string;
+  active: boolean;
+}
+
+export interface PublicPetition {
+  petitionNumber: string;
+  village: string;
+  category: PetitionCategory;
+  status: PetitionStatus;
+  updatedAt: string;
+}
+
 export interface Official {
   id: string;
   name: string;
@@ -45,6 +64,7 @@ export interface AuditEntry {
 
 export interface Petition {
   id: string; // Format: PBM-2026-XXXX
+  petitionNumber?: string;
   petitionerName: string;
   phone?: string;
   village: string;
@@ -54,6 +74,9 @@ export interface Petition {
   priority: Priority;
   status: PetitionStatus;
   assignedOfficialId: string;
+  assignedToUid?: string;
+  assignedToName?: string;
+  createdByUid?: string;
   documentUrl?: string;
   documentName?: string;
   createdAt: string; // ISO string
@@ -72,6 +95,9 @@ export interface CreatePetitionInput {
   assignedOfficialId: string;
   documentUrl?: string;
   documentName?: string;
+  actorUid?: string;
+  actorName?: string;
+  actorRole?: StaffRole;
 }
 
 export interface UpdateStatusInput {
@@ -81,6 +107,7 @@ export interface UpdateStatusInput {
   actorRole: string;
   remarks: string;
   proofPhotoUrl?: string;
+  actorUid: string;
 }
 
 export interface ReallocateInput {
@@ -88,13 +115,5 @@ export interface ReallocateInput {
   newOfficialId: string;
   actor: string;
   remarks?: string;
-}
-
-export interface PetitionRepository {
-  getAll(): Petition[];
-  saveAll(petitions: Petition[]): void;
-  create(input: CreatePetitionInput): Petition;
-  updateStatus(input: UpdateStatusInput): Petition;
-  reallocate(input: ReallocateInput): Petition;
-  resetSeed(): Petition[];
+  actorUid: string;
 }

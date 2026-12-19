@@ -9,11 +9,9 @@ import {
 } from 'lucide-react';
 import {
   NEXT_STATUS_MAP,
-  OFFICIALS,
-  STATUS_ACTION_LABEL,
   STATUS_BADGE_STYLES,
-  getOfficialById,
 } from '../data/constants';
+import { statusActionLabel, statusLabel } from '../data/i18n';
 import {
   computeDaysPending,
   formatDateTime,
@@ -22,7 +20,7 @@ import {
 } from '../services/petitionService';
 import { DocumentPreviewSheet } from './Emblem';
 import { StatusStepper } from './StatusStepper';
-import type { Petition, PetitionStatus } from '../types/petition';
+import type { Official, Petition, PetitionStatus } from '../types/petition';
 
 interface PetitionDetailDrawerProps {
   petition: Petition | null;
@@ -35,6 +33,9 @@ interface PetitionDetailDrawerProps {
     actorRole: string,
     remarks: string
   ) => void;
+  officials: Official[];
+  language: 'en' | 'ta';
+  canManage: boolean;
 }
 
 export function PetitionDetailDrawer({
@@ -42,6 +43,9 @@ export function PetitionDetailDrawer({
   onClose,
   onReallocate,
   onUpdateStatus,
+  officials,
+  language,
+  canManage,
 }: PetitionDetailDrawerProps) {
   const [selectedOfficial, setSelectedOfficial] = useState('');
   const [reallocateNote, setReallocateNote] = useState('');
@@ -72,7 +76,7 @@ export function PetitionDetailDrawer({
 
   if (!petition) return null;
 
-  const currentOfficial = getOfficialById(petition.assignedOfficialId);
+  const currentOfficial = officials.find((official) => official.id === petition.assignedOfficialId);
   const days = computeDaysPending(petition);
   const overdue = isOverdue(petition);
   const badge = STATUS_BADGE_STYLES[petition.status];
@@ -126,7 +130,7 @@ export function PetitionDetailDrawer({
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${badge.bg} ${badge.text} ${badge.border}`}
                 >
-                  {petition.status}
+                  {statusLabel(petition.status, language)}
                 </span>
                 {petition.priority === 'Urgent' && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-red-600 text-white">
@@ -215,50 +219,52 @@ export function PetitionDetailDrawer({
 
             {/* Workflow Stepper */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
-              <StatusStepper currentStatus={petition.status} compact />
+              <StatusStepper currentStatus={petition.status} compact language={language} />
             </div>
 
             {/* Re-allocate Official Control */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                <UserCheck className="w-4 h-4 text-blue-700" />
-                Re-allocate Handling Official
+            {canManage && (
+              <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                  <UserCheck className="w-4 h-4 text-blue-700" />
+                  Re-allocate Handling Official
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <select
+                    value={selectedOfficial}
+                    onChange={(e) => setSelectedOfficial(e.target.value)}
+                    aria-label="Re-allocate official"
+                    className="flex-1 px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  >
+                    {officials.map((off) => (
+                      <option key={off.id} value={off.id}>
+                        {off.name} — {off.designation} ({off.jurisdiction})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={selectedOfficial === petition.assignedOfficialId}
+                    onClick={handleReallocateSubmit}
+                    className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#0b1e36] text-white hover:bg-[#132c4c] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Re-allocate
+                  </button>
+                </div>
+                {selectedOfficial !== petition.assignedOfficialId && (
+                  <input
+                    type="text"
+                    value={reallocateNote}
+                    onChange={(e) => setReallocateNote(e.target.value)}
+                    placeholder="Optional reason for re-allocation (logged in audit timeline)..."
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-500"
+                  />
+                )}
               </div>
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <select
-                  value={selectedOfficial}
-                  onChange={(e) => setSelectedOfficial(e.target.value)}
-                  aria-label="Re-allocate official"
-                  className="flex-1 px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                >
-                  {OFFICIALS.map((off) => (
-                    <option key={off.id} value={off.id}>
-                      {off.name} — {off.designation} ({off.jurisdiction})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={selectedOfficial === petition.assignedOfficialId}
-                  onClick={handleReallocateSubmit}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#0b1e36] text-white hover:bg-[#132c4c] disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  Re-allocate
-                </button>
-              </div>
-              {selectedOfficial !== petition.assignedOfficialId && (
-                <input
-                  type="text"
-                  value={reallocateNote}
-                  onChange={(e) => setReallocateNote(e.target.value)}
-                  placeholder="Optional reason for re-allocation (logged in audit timeline)..."
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-blue-500"
-                />
-              )}
-            </div>
+            )}
 
             {/* Sub-Collector Quick Status Oversight */}
-            {nextStatus && (
+            {canManage && nextStatus && (
               <div className="rounded-xl border border-slate-200 p-4 space-y-3 bg-slate-50/50">
                 <p className="text-xs font-semibold text-slate-800">
                   Update Status (Oversight Action)
@@ -276,7 +282,7 @@ export function PetitionDetailDrawer({
                     onClick={handleAdvanceStatus}
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    {STATUS_ACTION_LABEL[petition.status]}
+                    {statusActionLabel(petition.status, language)}
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -324,7 +330,7 @@ export function PetitionDetailDrawer({
                             <span
                               className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${st.bg} ${st.text} ${st.border}`}
                             >
-                              {entry.status}
+                              {statusLabel(entry.status, language)}
                             </span>
                           </div>
                           <span className="text-[11px] text-slate-500 tabular-nums">

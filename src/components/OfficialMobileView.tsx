@@ -6,15 +6,12 @@ import {
   ClipboardList,
   Eye,
   Search,
-  UploadCloud,
   X,
 } from 'lucide-react';
 import {
   NEXT_STATUS_MAP,
-  OFFICIALS,
-  STATUS_ACTION_LABEL,
-  getOfficialById,
 } from '../data/constants';
+import { statusActionLabel, statusLabel } from '../data/i18n';
 import {
   computeDaysPending,
   formatShortDate,
@@ -22,12 +19,13 @@ import {
   readImageAsDataUrl,
 } from '../services/petitionService';
 import { StatusStepper } from './StatusStepper';
-import type { Petition, PetitionStatus } from '../types/petition';
+import type { Official, Petition, PetitionStatus } from '../types/petition';
 
 interface OfficialMobileViewProps {
   petitions: Petition[];
   selectedOfficialId: string;
-  onOfficialChange: (officialId: string) => void;
+  officials: Official[];
+  language: 'en' | 'ta';
   onUpdateStatus: (
     petitionId: string,
     newStatus: PetitionStatus,
@@ -37,7 +35,6 @@ interface OfficialMobileViewProps {
     proofPhotoUrl?: string
   ) => void;
   onOpenPetition: (petitionId: string) => void;
-  onSwitchToClerk: () => void;
 }
 
 type OfficialTab = 'pending' | 'completed' | 'urgent' | 'all';
@@ -45,18 +42,25 @@ type OfficialTab = 'pending' | 'completed' | 'urgent' | 'all';
 export function OfficialMobileView({
   petitions,
   selectedOfficialId,
-  onOfficialChange,
+  officials,
   onUpdateStatus,
   onOpenPetition,
-  onSwitchToClerk,
+  language,
 }: OfficialMobileViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<OfficialTab>('pending');
   const [remarksMap, setRemarksMap] = useState<Record<string, string>>({});
   const [proofMap, setProofMap] = useState<Record<string, { url: string; name: string }>>({});
+  const [proofError, setProofError] = useState<string | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  const currentOfficial = getOfficialById(selectedOfficialId) ?? OFFICIALS[0];
+  const currentOfficial = officials.find((official) => official.id === selectedOfficialId) || {
+    id: selectedOfficialId,
+    name: 'Field Official',
+    designation: 'Field Official',
+    jurisdiction: '',
+    shortLabel: 'Official',
+  };
 
   const assignedPetitions = useMemo(
     () => petitions.filter((p) => p.assignedOfficialId === selectedOfficialId),
@@ -99,14 +103,15 @@ export function OfficialMobileView({
 
   const handleAttachProof = async (petitionId: string, file: File | undefined) => {
     if (!file) return;
+    setProofError(null);
     try {
       const url = await readImageAsDataUrl(file, 720);
       setProofMap((prev) => ({
         ...prev,
         [petitionId]: { url, name: file.name },
       }));
-    } catch {
-      // Ignore unreadable file
+    } catch (error) {
+      setProofError(error instanceof Error ? error.message : 'Unable to compress proof photo.');
     }
   };
 
@@ -140,38 +145,29 @@ export function OfficialMobileView({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-            Field Official Work Queue
+            {language === 'ta' ? 'கள அலுவலர் பணிகள்' : 'Field Official Work Queue'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            One-tap status updates with inspection remarks and proof photos.
+            {language === 'ta' ? 'ஆய்வு குறிப்புகள் மற்றும் ஆதாரப் படங்களுடன் நிலையைப் புதுப்பிக்கவும்.' : 'One-tap status updates with inspection remarks and proof photos.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={selectedOfficialId}
-            onChange={(e) => onOfficialChange(e.target.value)}
-            aria-label="Select handling official"
-            className="flex-1 sm:flex-none min-w-[260px] px-3.5 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-          >
-            {OFFICIALS.map((off) => {
-              const pCount = petitions.filter(
-                (p) => p.assignedOfficialId === off.id && p.status !== 'Disposed'
-              ).length;
-              return (
-                <option key={off.id} value={off.id}>
-                  {off.name} ({off.designation}, {off.jurisdiction}) · {pCount} pending
-                </option>
-              );
-            })}
-          </select>
+          <span className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800">
+            {currentOfficial.name} · {currentOfficial.designation}
+          </span>
           <span className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-nums whitespace-nowrap">
-            {counts.pending} Pending
+            {counts.pending} {language === 'ta' ? 'நிலுவை' : 'Pending'}
           </span>
         </div>
       </div>
 
       {/* Search & Filter Segmented Bar */}
+      {proofError && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {proofError}
+        </p>
+      )}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -268,7 +264,7 @@ export function OfficialMobileView({
                         }`}
                       >
                         {petition.status === 'Disposed'
-                          ? `Disposed ${petition.disposedAt ? formatShortDate(petition.disposedAt) : ''}`
+                          ? `${statusLabel(petition.status, language)} ${petition.disposedAt ? formatShortDate(petition.disposedAt) : ''}`
                           : overdue
                           ? `Overdue · ${days}d`
                           : `Pending ${days}d`}
@@ -303,7 +299,7 @@ export function OfficialMobileView({
 
                   {/* Workflow Stepper */}
                   <div className="pt-1">
-                    <StatusStepper currentStatus={petition.status} compact />
+                    <StatusStepper currentStatus={petition.status} compact language={language} />
                   </div>
                 </div>
 
@@ -376,7 +372,7 @@ export function OfficialMobileView({
                         onClick={() => handleAdvanceStatus(petition)}
                         className={`flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer whitespace-nowrap ${nextBtnColor}`}
                       >
-                        {STATUS_ACTION_LABEL[petition.status]}
+                        {statusActionLabel(petition.status, language)}
                       </button>
                     </div>
                   </div>
@@ -404,7 +400,7 @@ export function OfficialMobileView({
       {/* Mobile Bottom Navigation Bar (only on mobile/small tablet) */}
       <nav
         aria-label="Official Quick Actions"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 h-16"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-3 h-16"
       >
         <button
           type="button"
@@ -425,14 +421,6 @@ export function OfficialMobileView({
         >
           <CheckCircle2 className="w-5 h-5" />
           Completed
-        </button>
-        <button
-          type="button"
-          onClick={onSwitchToClerk}
-          className="flex flex-col items-center justify-center gap-1 text-[10px] font-semibold text-slate-500 cursor-pointer"
-        >
-          <UploadCloud className="w-5 h-5" />
-          Upload Scan
         </button>
         <button
           type="button"

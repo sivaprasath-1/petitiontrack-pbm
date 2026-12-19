@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, AlertTriangle, ChevronRight } from 'lucide-react';
 import { DivisionEmblem } from './Emblem';
 import { computeDaysPending } from '../services/petitionService';
-import type { Petition, RoleView } from '../types/petition';
+import type { Petition, RoleView, StaffUser } from '../types/petition';
 
 interface TopBarProps {
   activeRole: RoleView;
@@ -10,34 +10,15 @@ interface TopBarProps {
   overduePetitions: Petition[];
   onOpenPetition: (petitionId: string) => void;
   onViewAllOverdue: () => void;
+  staff: StaffUser | null;
+  onLogin: () => void;
+  onLogout: () => void;
+  language: 'en' | 'ta';
+  onLanguageChange: (language: 'en' | 'ta') => void;
 }
 
-const ROLE_OPTIONS: { id: RoleView; label: string; shortLabel: string; userTitle: string }[] = [
-  {
-    id: 'sub-collector',
-    label: 'Sub-Collector',
-    shortLabel: 'Sub-Collector',
-    userTitle: 'Sub-Collector (Admin)',
-  },
-  {
-    id: 'clerk',
-    label: 'Office Clerk',
-    shortLabel: 'Clerk',
-    userTitle: 'Clerk Desk · Inward',
-  },
-  {
-    id: 'official',
-    label: 'Handling Official',
-    shortLabel: 'Official',
-    userTitle: 'Field Official',
-  },
-  {
-    id: 'public',
-    label: 'Public Tracker',
-    shortLabel: 'Public',
-    userTitle: 'Citizen Lookup',
-  },
-];
+const roleForStaff = (role: StaffUser['role']): RoleView =>
+  role === 'sub_collector' ? 'sub-collector' : role;
 
 export function TopBar({
   activeRole,
@@ -45,6 +26,11 @@ export function TopBar({
   overduePetitions,
   onOpenPetition,
   onViewAllOverdue,
+  staff,
+  onLogin,
+  onLogout,
+  language,
+  onLanguageChange,
 }: TopBarProps) {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -61,7 +47,14 @@ export function TopBar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [alertsOpen]);
 
-  const currentRoleMeta = ROLE_OPTIONS.find((r) => r.id === activeRole) ?? ROLE_OPTIONS[0];
+  const visibleRoles: { id: RoleView; label: string; shortLabel: string }[] = [
+    ...(staff ? [{
+      id: roleForStaff(staff.role),
+      label: staff.role === 'sub_collector' ? 'Sub-Collector' : staff.role === 'clerk' ? 'Office Clerk' : 'Handling Official',
+      shortLabel: staff.role === 'sub_collector' ? 'Sub-Collector' : staff.role === 'clerk' ? 'Clerk' : 'Official',
+    }] : []),
+    { id: 'public', label: language === 'ta' ? 'பொது கண்காணிப்பு' : 'Public Tracker', shortLabel: language === 'ta' ? 'பொது' : 'Public' },
+  ];
   const todayLabel = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
@@ -75,7 +68,7 @@ export function TopBar({
           {/* Brand */}
           <button
             type="button"
-            onClick={() => onRoleChange('sub-collector')}
+            onClick={() => onRoleChange(staff ? roleForStaff(staff.role) : 'public')}
             className="flex items-center gap-3 text-left shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-lg py-1"
           >
             <DivisionEmblem size={38} />
@@ -92,12 +85,11 @@ export function TopBar({
             </div>
           </button>
 
-          {/* Desktop 1-click Role Switcher */}
           <nav
-            aria-label="Role Switcher"
+            aria-label="Application sections"
             className="hidden lg:flex items-center bg-white/10 rounded-lg p-1 gap-0.5 shrink-0"
           >
-            {ROLE_OPTIONS.map((role) => {
+            {visibleRoles.map((role) => {
               const active = role.id === activeRole;
               return (
                 <button
@@ -110,7 +102,7 @@ export function TopBar({
                       : 'text-slate-200 hover:text-white hover:bg-white/10'
                   }`}
                 >
-                  {role.label}
+                  {language === 'ta' && role.id !== 'public' ? (role.id === 'sub-collector' ? 'துணை ஆட்சியர்' : role.id === 'clerk' ? 'அலுவலக எழுத்தர்' : 'கள அலுவலர்') : role.label}
                 </button>
               );
             })}
@@ -118,6 +110,16 @@ export function TopBar({
 
           {/* Right Utilities: Wired Overdue Alerts + Current Role Label */}
           <div className="flex items-center gap-3 shrink-0">
+            <label className="sr-only" htmlFor="language-select">Language</label>
+            <select
+              id="language-select"
+              value={language}
+              onChange={(event) => onLanguageChange(event.target.value as 'en' | 'ta')}
+              className="rounded-md border border-white/20 bg-white/10 px-2 py-1.5 text-xs text-white"
+            >
+              <option className="text-slate-900" value="en">English</option>
+              <option className="text-slate-900" value="ta">தமிழ்</option>
+            </select>
             <div className="relative" ref={popoverRef}>
               <button
                 type="button"
@@ -126,7 +128,7 @@ export function TopBar({
                 className="relative flex items-center justify-center w-9 h-9 rounded-lg text-slate-200 hover:bg-white/10 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
               >
                 <Bell className="w-[18px] h-[18px]" />
-                {overduePetitions.length > 0 && (
+                {overduePetitions.length > 0 && staff?.role === 'sub_collector' && (
                   <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
                     {overduePetitions.length}
                   </span>
@@ -196,32 +198,34 @@ export function TopBar({
 
             <div className="hidden sm:flex items-center gap-2.5 pl-3 border-l border-white/15">
               <div className="w-8 h-8 rounded-full bg-blue-500/25 border border-blue-300/30 flex items-center justify-center text-xs font-bold text-blue-100 shrink-0">
-                {activeRole === 'sub-collector'
-                  ? 'SC'
-                  : activeRole === 'clerk'
-                  ? 'CK'
-                  : activeRole === 'official'
-                  ? 'OF'
-                  : 'PT'}
+                {staff ? staff.name.slice(0, 2).toUpperCase() : 'PT'}
               </div>
               <div className="text-left leading-tight">
                 <p className="text-xs font-semibold text-white whitespace-nowrap">
-                  {currentRoleMeta.userTitle}
+                {staff ? staff.name : (language === 'ta' ? 'பொது கண்காணிப்பு' : 'Public Tracker')}
                 </p>
                 <p className="text-[10px] text-slate-300 tabular-nums whitespace-nowrap">
                   {todayLabel}
                 </p>
               </div>
             </div>
+            {staff ? (
+              <button type="button" onClick={onLogout} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10">
+                {language === 'ta' ? 'வெளியேறு' : 'Logout'}
+              </button>
+            ) : (
+              <button type="button" onClick={onLogin} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#0b1e36] hover:bg-slate-100">
+                {language === 'ta' ? 'பணியாளர் உள்நுழைவு' : 'Staff Login'}
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Tablet & Mobile compact role switcher row */}
         <nav
-          aria-label="Mobile Role Switcher"
+          aria-label="Application sections"
           className="flex lg:hidden items-center gap-1 pb-2.5 overflow-x-auto no-scrollbar"
         >
-          {ROLE_OPTIONS.map((role) => {
+          {visibleRoles.map((role) => {
             const active = role.id === activeRole;
             return (
               <button
@@ -234,7 +238,7 @@ export function TopBar({
                     : 'bg-white/10 text-slate-200 hover:bg-white/15'
                 }`}
               >
-                {role.shortLabel}
+                {language === 'ta' && role.id !== 'public' ? (role.id === 'sub-collector' ? 'துணை ஆட்சியர்' : role.id === 'clerk' ? 'எழுத்தர்' : 'கள அலுவலர்') : role.shortLabel}
               </button>
             );
           })}

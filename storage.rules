@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function activeStaff() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    match /{allPaths=**} {
+      allow read: if activeStaff();
+      allow write: if activeStaff()
+        && request.resource.size <= 512000
+        && request.resource.contentType == 'image/jpeg';
+    }
+  }
+}

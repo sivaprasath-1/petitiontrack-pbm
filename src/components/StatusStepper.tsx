@@ -1,17 +1,20 @@
 import { Check } from 'lucide-react';
 import { STATUS_ORDER } from '../data/constants';
+import { statusLabel } from '../data/i18n';
 import type { PetitionStatus } from '../types/petition';
 
 interface StatusStepperProps {
   currentStatus: PetitionStatus;
   compact?: boolean;
   stageDates?: Partial<Record<PetitionStatus, string>>;
+  language?: 'en' | 'ta';
 }
 
 export function StatusStepper({
   currentStatus,
   compact = false,
   stageDates,
+  language = 'en',
 }: StatusStepperProps) {
   const currentIndex = STATUS_ORDER.indexOf(currentStatus);
 
@@ -66,7 +69,7 @@ export function StatusStepper({
                     : 'text-slate-400'
                 }`}
               >
-                {step}
+                {statusLabel(step, language)}
               </span>
               {stageDates?.[step] && !compact && (
                 <span className="text-[10px] text-slate-400 mt-0.5 tabular-nums">

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -12,7 +12,6 @@ import {
 import {
   AI_EXTRACTION_TEMPLATES,
   CATEGORIES,
-  OFFICIALS,
   VILLAGES,
   VILLAGE_TALUK_MAP,
   getOfficialById,
@@ -27,13 +26,17 @@ import type {
   Petition,
   PetitionCategory,
   Priority,
+  Official,
 } from '../types/petition';
 
 interface ClerkUploadViewProps {
   petitions: Petition[];
-  onCreatePetition: (input: CreatePetitionInput) => Petition;
+  onCreatePetition: (input: CreatePetitionInput) => Promise<Petition>;
   onViewInDashboard: (petitionId: string) => void;
   onTrackAsPublic: (petitionId: string) => void;
+  officials: Official[];
+  language: 'en' | 'ta';
+  staffLabel?: string;
 }
 
 export function ClerkUploadView({
@@ -41,6 +44,9 @@ export function ClerkUploadView({
   onCreatePetition,
   onViewInDashboard,
   onTrackAsPublic,
+  officials,
+  language,
+  staffLabel = 'Office Clerk',
 }: ClerkUploadViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -58,11 +64,12 @@ export function ClerkUploadView({
   const [category, setCategory] = useState<PetitionCategory>('Land Patta');
   const [subject, setSubject] = useState('');
   const [priority, setPriority] = useState<Priority>('Normal');
-  const [assignedOfficialId, setAssignedOfficialId] = useState(OFFICIALS[0].id);
+  const [assignedOfficialId, setAssignedOfficialId] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [createdPetition, setCreatedPetition] = useState<Petition | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const summary = useMemo(() => {
     const total = petitions.length;
@@ -73,13 +80,17 @@ export function ClerkUploadView({
 
   const officialPendingCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    OFFICIALS.forEach((o) => {
+    officials.forEach((o) => {
       map[o.id] = petitions.filter(
         (p) => p.assignedOfficialId === o.id && p.status !== 'Disposed'
       ).length;
     });
     return map;
-  }, [petitions]);
+  }, [petitions, officials]);
+
+  useEffect(() => {
+    if (!assignedOfficialId && officials.length > 0) setAssignedOfficialId(officials[0].id);
+  }, [assignedOfficialId, officials]);
 
   const nextIdPreview = useMemo(() => getNextPetitionId(petitions), [petitions]);
   const currentTemplate = AI_EXTRACTION_TEMPLATES[templateIndex % AI_EXTRACTION_TEMPLATES.length];
@@ -89,6 +100,7 @@ export function ClerkUploadView({
     setErrorMsg(null);
     setExtractedNote(null);
     setUsingSamplePreview(false);
+    setDocumentUrl(undefined);
     setDocumentName(file.name);
     try {
       const dataUrl = await readImageAsDataUrl(file);
@@ -137,7 +149,10 @@ export function ClerkUploadView({
       setCategory(tpl.category);
       setSubject(tpl.subject);
       setPriority(tpl.priority);
-      setAssignedOfficialId(tpl.assignedOfficialId);
+      const suggestedName = getOfficialById(tpl.assignedOfficialId)?.name;
+      setAssignedOfficialId(
+        officials.find((official) => official.name === suggestedName)?.id || officials[0]?.id || ''
+      );
       setIsExtracting(false);
       setExtractedNote(
         `Auto-extracted (demo): Petitioner Name, Village, Category, Subject, and Suggested Official filled from ${
@@ -158,13 +173,18 @@ export function ClerkUploadView({
     setCategory('Land Patta');
     setSubject('');
     setPriority('Normal');
-    setAssignedOfficialId(OFFICIALS[0].id);
+    setAssignedOfficialId(officials[0]?.id || '');
     setErrorMsg(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+    if (!assignedOfficialId) {
+      setErrorMsg('No active handling officials are configured for assignment.');
+      return;
+    }
     if (!petitionerName.trim()) {
       setErrorMsg('Please enter the petitioner name.');
       return;
@@ -174,20 +194,27 @@ export function ClerkUploadView({
       return;
     }
 
-    const created = onCreatePetition({
-      petitionerName,
-      phone,
-      village,
-      category,
-      subject,
-      priority,
-      assignedOfficialId,
-      documentUrl,
-      documentName: documentName || undefined,
-    });
-    setCreatedPetition(created);
-    setCopiedId(false);
-    setErrorMsg(null);
+    setIsSaving(true);
+    try {
+      const created = await onCreatePetition({
+        petitionerName,
+        phone,
+        village,
+        category,
+        subject,
+        priority,
+        assignedOfficialId,
+        documentUrl,
+        documentName: documentName || undefined,
+      });
+      setCreatedPetition(created);
+      setCopiedId(false);
+      setErrorMsg(null);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Unable to register petition.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleCopyId = async (id: string) => {
@@ -207,7 +234,7 @@ export function ClerkUploadView({
   };
 
   if (createdPetition) {
-    const official = getOfficialById(createdPetition.assignedOfficialId);
+    const official = officials.find((candidate) => candidate.id === createdPetition.assignedOfficialId);
     return (
       <div className="max-w-2xl mx-auto py-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center">
@@ -215,7 +242,7 @@ export function ClerkUploadView({
             <CheckCircle2 className="w-7 h-7" />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 mt-4">
-            Petition Digitised &amp; Allocated
+            {language === 'ta' ? 'மனு பதிவு செய்து ஒதுக்கப்பட்டது' : 'Petition Digitised & Allocated'}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             Inward receipt recorded, audit timeline initialized, and routed to the assigned official.
@@ -276,14 +303,14 @@ export function ClerkUploadView({
               onClick={handleRegisterAnother}
               className="px-4 py-2.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
             >
-              Register Another Petition
+              {language === 'ta' ? 'மற்றொரு மனுவைப் பதிவு செய்' : 'Register Another Petition'}
             </button>
             <button
               type="button"
               onClick={() => onViewInDashboard(createdPetition.id)}
               className="px-4 py-2.5 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
             >
-              Open in Sub-Collector View
+              Open Petition Details
             </button>
             <button
               type="button"
@@ -305,10 +332,10 @@ export function ClerkUploadView({
         <div className="text-xs sm:text-sm text-slate-500 flex flex-wrap items-center gap-1.5">
           <span>Dashboard</span>
           <span>/</span>
-          <span>Office Clerk</span>
+          <span>{staffLabel}</span>
           <span>/</span>
           <h1 className="font-bold text-slate-900 text-sm sm:text-base inline">
-            New Petition Digitisation &amp; Allocation
+            {language === 'ta' ? 'புதிய மனு பதிவு மற்றும் ஒதுக்கீடு' : 'New Petition Digitisation & Allocation'}
           </h1>
         </div>
         <div className="inline-flex items-center gap-3 self-start md:self-auto px-3.5 py-2 bg-slate-200/60 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 tabular-nums">
@@ -621,7 +648,7 @@ export function ClerkUploadView({
                 onChange={(e) => setAssignedOfficialId(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               >
-                {OFFICIALS.map((off) => (
+                {officials.map((off) => (
                   <option key={off.id} value={off.id}>
                     {off.name}, {off.designation} ({off.jurisdiction}) — {officialPendingCounts[off.id] || 0} pending
                   </option>
@@ -634,9 +661,12 @@ export function ClerkUploadView({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="submit"
+                disabled={isSaving}
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-[#0b1e36] text-white hover:bg-[#132c4c] transition-colors cursor-pointer whitespace-nowrap"
               >
-                Generate ID &amp; Allocate
+                {isSaving
+                  ? (language === 'ta' ? 'சேமிக்கப்படுகிறது…' : 'Saving…')
+                  : (language === 'ta' ? 'எண் உருவாக்கி ஒதுக்கு' : 'Generate ID & Allocate')}
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
@@ -644,7 +674,7 @@ export function ClerkUploadView({
                 onClick={handleClearForm}
                 className="px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                Clear Form
+                {language === 'ta' ? 'படிவத்தை அழி' : 'Clear Form'}
               </button>
             </div>
             <p className="text-xs text-slate-500 font-mono tabular-nums">

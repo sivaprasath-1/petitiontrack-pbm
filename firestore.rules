@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function activeStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    function hasRole(role) {
+      return activeStaff()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    function validStatus(status) {
+      return status in [
+        'Received', 'Allocated', 'Under Enquiry', 'Action Taken', 'Disposed'
+      ];
+    }
+
+    function activeOfficial(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'official'
+        && get(/databases/$(database)/documents/users/$(uid)).data.active == true;
+    }
+
+    function validNextStatus(oldStatus, newStatus) {
+      return (oldStatus == 'Received' && newStatus == 'Allocated')
+        || (oldStatus == 'Allocated' && newStatus == 'Under Enquiry')
+        || (oldStatus == 'Under Enquiry' && newStatus == 'Action Taken')
+        || (oldStatus == 'Action Taken' && newStatus == 'Disposed');
+    }
+
+    function officialOwns(petitionNumber) {
+      return hasRole('official')
+        && get(/databases/$(database)/documents/petitions/$(petitionNumber)).data.assignedToUid == request.auth.uid;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || activeStaff());
+      allow write: if false;
+    }
+
+    match /counters/{counterId} {
+      allow read, write: if counterId == 'petitions_2026'
+        && (hasRole('clerk') || hasRole('sub_collector'));
+    }
+
+    match /petitions/{petitionNumber} {
+      allow read: if hasRole('sub_collector') || hasRole('clerk') || officialOwns(petitionNumber);
+      allow create: if (hasRole('clerk') || hasRole('sub_collector'))
+        && request.resource.data.createdByUid == request.auth.uid
+        && activeOfficial(request.resource.data.assignedToUid);
+      allow update: if (hasRole('sub_collector')
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['assignedToUid'])
+            || activeOfficial(request.resource.data.assignedToUid)))
+        || (officialOwns(petitionNumber)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'updatedAt', 'disposedAt'
+          ])
+          && validNextStatus(resource.data.status, request.resource.data.status));
+      allow delete: if false;
+
+      match /audit_logs/{logId} {
+        allow read: if hasRole('sub_collector') || hasRole('clerk') || officialOwns(petitionNumber);
+        allow create: if (
+            hasRole('sub_collector')
+            || (hasRole('clerk')
+              && getAfter(/databases/$(database)/documents/petitions/$(petitionNumber)).data.createdByUid == request.auth.uid)
+            || (hasRole('official')
+              && getAfter(/databases/$(database)/documents/petitions/$(petitionNumber)).data.assignedToUid == request.auth.uid)
+          )
+          && request.resource.data.keys().hasAll([
+            'actorUid', 'actorName', 'oldStatus', 'newStatus', 'remark',
+            'proofUrl', 'timestamp'
+          ])
+          && request.resource.data.actorUid == request.auth.uid
+          && validStatus(request.resource.data.newStatus);
+        allow update, delete: if false;
+      }
+    }
+
+    match /public_tracker/{petitionNumber} {
+      allow read: if true;
+      allow create: if (hasRole('sub_collector')
+        || (hasRole('clerk')
+          && getAfter(/databases/$(database)/documents/petitions/$(petitionNumber)).data.createdByUid == request.auth.uid))
+        && request.resource.data.keys().hasAll([
+          'petitionNumber', 'village', 'category', 'status', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'petitionNumber', 'village', 'category', 'status', 'updatedAt'
+        ])
+        && request.resource.data.petitionNumber == petitionNumber
+        && validStatus(request.resource.data.status);
+      allow update: if (hasRole('sub_collector') || officialOwns(petitionNumber))
+        && request.resource.data.keys().hasAll([
+          'petitionNumber', 'village', 'category', 'status', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'petitionNumber', 'village', 'category', 'status', 'updatedAt'
+        ])
+        && request.resource.data.petitionNumber == petitionNumber
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'updatedAt'
+        ])
+        && validStatus(request.resource.data.status);
+      allow delete: if false;
+    }
+  }
+}
