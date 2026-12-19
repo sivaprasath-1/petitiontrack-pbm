@@ -1,0 +1,6 @@
+{
+  "name": "PetitionTrack PBM",
+  "description": "Petition Upload and Status Tracking System for the Office of the Sub-Collector, Padmanabhapuram, Kanniyakumari District.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
